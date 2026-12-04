@@ -104,7 +104,7 @@ keeping the most recent `backupKeep` copies (default **24**) and pruning the res
 | Where | `data/backups/` — gitignored |
 | How | SQLite `VACUUM INTO`, which is consistent while the database is open |
 | Controls | Settings → Database backups, or `PATCH /api/v1/settings` |
-| On demand | `POST /api/v1/backups`, or the `lifeos_backup_now` MCP tool |
+| On demand | `POST /api/v1/backups`, or `lifeos_apply {"ops": [{"op": "backup.now"}]}` over MCP |
 | List | `GET /api/v1/backups` |
 
 The scheduler polls every 15 minutes rather than sleeping for the full interval, because a
