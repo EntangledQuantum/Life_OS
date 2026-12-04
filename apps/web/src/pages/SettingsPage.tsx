@@ -538,8 +538,8 @@ export function SettingsPage() {
  * Where completions are delivered.
  *
  * This is normally the agent's job — it registers itself over MCP with
- * `lifeos_add_webhook_target`. The UI exists so the user can see who is
- * listening, prove a target works, and find out when one has been quietly
+ * `lifeos_apply {op: "webhook.create"}`. The UI exists so the user can see who
+ * is listening, prove a target works, and find out when one has been quietly
  * failing. Secrets go in and never come back out: the API returns `secretSet`,
  * never the value.
  */

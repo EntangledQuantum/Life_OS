@@ -672,8 +672,9 @@ export async function completeTask(
  * Timeline row has Complete and Dismiss and nothing else, so if this bred the
  * next occurrence there would be no way, from any screen the user has, to be
  * rid of a daily task. They would dismiss it again tomorrow, and the day after,
- * for ever. `lifeos_bulk_dismiss_tasks` is the same gesture at scale — it exists
- * to end duplicates left by an import, and it must not hand them back.
+ * for ever. `lifeos_apply {op: "task.bulk_dismiss"}` is the same gesture at
+ * scale — it exists to end duplicates left by an import, and it must not hand
+ * them back.
  *
  * Wanting the series itself again is a different act with a different name:
  * create it, or patch `repeatRule` back onto this row.

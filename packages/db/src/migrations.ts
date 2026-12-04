@@ -802,9 +802,9 @@ const explicitTimezone: Migration = {
  *
  * Nothing is rewritten. Existing habits get a null time, which is the "no
  * particular time" they already meant. The duplicate tasks an agent created
- * before this stay where they are; `lifeos_bulk_dismiss_tasks` clears them when
- * the user wants them cleared, rather than this migration deciding on their
- * behalf which of two rows was the real one.
+ * before this stay where they are; `lifeos_apply {op: "task.bulk_dismiss"}`
+ * clears them when the user wants them cleared, rather than this migration
+ * deciding on their behalf which of two rows was the real one.
  */
 const scheduledHabits: Migration = {
   version: 9,
