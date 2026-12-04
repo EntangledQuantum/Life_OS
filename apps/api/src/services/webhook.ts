@@ -105,6 +105,35 @@ function unsignedPresetError(
   };
 }
 
+/*
+ * What counts as a deliverable url, for create and for patch alike.
+ *
+ * A target whose url is `file:///etc/passwd` or `javascript:…` is one that can
+ * never fire: `fetch` refuses the scheme, so every delivery fails at the
+ * attempt while the row goes on looking configured — the same "200 for a target
+ * that can never deliver" this module exists to prevent. Create has always
+ * refused those; the patch path used to write the url through untouched, which
+ * let the identical value in through the back door.
+ *
+ * It returns the trimmed url rather than just a verdict, so the two paths
+ * cannot drift on what they store either: create trimmed and patch did not,
+ * which was enough for `" https://x "` to become a url only one of them would
+ * have accepted.
+ */
+function normalizeWebhookUrl(raw: string | undefined): { url: string } | { error: string } {
+  const url = raw?.trim();
+  if (!url) return { error: "A webhook target needs a url" };
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return { error: "Webhook url must be http or https" };
+    }
+  } catch {
+    return { error: "Webhook url is not a valid URL" };
+  }
+  return { url };
+}
+
 export function createWebhookTarget(
   db: LifeOsDb,
   input: {
@@ -116,16 +145,9 @@ export function createWebhookTarget(
     active?: boolean;
   },
 ): WebhookTarget | { error: string } {
-  const url = input.url?.trim();
-  if (!url) return { error: "A webhook target needs a url" };
-  try {
-    const parsed = new URL(url);
-    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-      return { error: "Webhook url must be http or https" };
-    }
-  } catch {
-    return { error: "Webhook url is not a valid URL" };
-  }
+  const normalized = normalizeWebhookUrl(input.url);
+  if ("error" in normalized) return normalized;
+  const url = normalized.url;
 
   const preset = isWebhookPreset(input.preset) ? input.preset : "generic";
   const unsigned = unsignedPresetError(preset, Boolean(input.secret));
@@ -175,6 +197,20 @@ export function updateWebhookTarget(
   if (!existing) return { error: "Webhook target not found" };
 
   /*
+   * The url first, in create's order, so a patch that breaks both the url and
+   * the signing rule is refused with the same message create would give.
+   * `undefined` means the patch is not touching the url at all, which is not
+   * the same as clearing it — only a url that is actually being written gets
+   * judged, and it is the normalized form that gets stored.
+   */
+  let url: string | undefined;
+  if (patch.url !== undefined) {
+    const normalized = normalizeWebhookUrl(patch.url);
+    if ("error" in normalized) return normalized;
+    url = normalized.url;
+  }
+
+  /*
    * Judge the target as it will be, not as it was. Three patches land on the
    * same unusable target — clearing the secret on a signed preset, moving a
    * secretless target onto one, and doing both in a single call — and only the
@@ -198,7 +234,7 @@ export function updateWebhookTarget(
   db.update(schema.webhookTargets)
     .set({
       ...(patch.name !== undefined ? { name: patch.name } : {}),
-      ...(patch.url !== undefined ? { url: patch.url } : {}),
+      ...(url !== undefined ? { url } : {}),
       ...(patch.preset !== undefined && isWebhookPreset(patch.preset)
         ? { preset: patch.preset }
         : {}),

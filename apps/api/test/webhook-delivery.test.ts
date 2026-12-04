@@ -496,3 +496,112 @@ describe("patch validation", () => {
     assert.equal(storedSecret(id), "route-secret");
   });
 });
+
+/*
+ * The url rule on the way in through a patch.
+ *
+ * Create refuses `file:///…` because `fetch` will not honour the scheme, so
+ * every delivery fails at the attempt and the row sits there looking
+ * configured. The patch path wrote the url through untouched, so the same
+ * unusable value reached the row through the other door — and because create
+ * trimmed while the patch did not, the two also disagreed about what they
+ * stored for the same input.
+ */
+describe("patch url validation", () => {
+  /** Create's own refusal for a url, so these tests cannot drift from it. */
+  function createRefusal(url: string): string {
+    const out = webhook.createWebhookTarget(db, { name: "probe", preset: "generic", url });
+    assert.ok("error" in out, `create must refuse ${JSON.stringify(url)}`);
+    return (out as { error: string }).error;
+  }
+
+  const good = () => `http://127.0.0.1:${port}/hook`;
+
+  for (const bad of ["file:///etc/passwd", "javascript:alert(1)", "data:text/plain,x"]) {
+    it(`refuses ${bad.split(":")[0]}: on a patch, as create does`, () => {
+      reset();
+      const id = makeTarget({ name: "Generic", preset: "generic", url: good() });
+
+      const out = webhook.updateWebhookTarget(db, id, { url: bad });
+      assert.ok("error" in out, `patching to ${bad} must be refused`);
+      assert.equal(
+        (out as { error: string }).error,
+        createRefusal(bad),
+        "the patch refusal must be create's, word for word",
+      );
+      assert.equal(webhook.getWebhookTarget(db, id)?.url, good(), "the stored url must survive");
+    });
+  }
+
+  it("refuses a url that is not a url at all", () => {
+    reset();
+    const id = makeTarget({ name: "Generic", preset: "generic", url: good() });
+
+    const out = webhook.updateWebhookTarget(db, id, { url: "not a url" });
+    assert.ok("error" in out);
+    assert.equal(webhook.getWebhookTarget(db, id)?.url, good());
+  });
+
+  it("refuses an empty url rather than storing one", () => {
+    reset();
+    const id = makeTarget({ name: "Generic", preset: "generic", url: good() });
+
+    // A target with no url is as undeliverable as one with a file: url, and
+    // create says so; "" must not be mistaken for "leave it alone", which is
+    // what `undefined` means.
+    const out = webhook.updateWebhookTarget(db, id, { url: "   " });
+    assert.ok("error" in out, "an empty url must be refused, not written");
+    assert.equal(webhook.getWebhookTarget(db, id)?.url, good());
+  });
+
+  it("leaves every other field of a refused patch unapplied", () => {
+    reset();
+    const id = makeTarget({
+      name: "Hermes",
+      preset: "hermes",
+      url: `http://127.0.0.1:${port}/webhooks/lifeos`,
+      secret: "route-secret",
+    });
+
+    const out = webhook.updateWebhookTarget(db, id, {
+      url: "file:///etc/passwd",
+      name: "renamed",
+      active: false,
+      secret: "replaced",
+    });
+    assert.ok("error" in out);
+
+    const after = webhook.getWebhookTarget(db, id);
+    assert.equal(after?.name, "Hermes", "the name must not have moved");
+    assert.equal(after?.active, true, "active must not have moved");
+    assert.equal(storedSecret(id), "route-secret", "the secret must not have moved");
+  });
+
+  it("stores the trimmed url, which is what create stores", () => {
+    reset();
+    const id = makeTarget({ name: "Generic", preset: "generic", url: good() });
+
+    const out = webhook.updateWebhookTarget(db, id, { url: `  ${good()}  ` });
+    assert.ok(!("error" in out), "surrounding space is not a reason to refuse");
+    assert.equal(webhook.getWebhookTarget(db, id)?.url, good(), "the url must be stored trimmed");
+  });
+
+  it("still allows an ordinary url change", () => {
+    reset();
+    const id = makeTarget({ name: "Generic", preset: "generic", url: good() });
+
+    const next = `https://example.test/hook`;
+    const out = webhook.updateWebhookTarget(db, id, { url: next });
+    assert.ok(!("error" in out), "a valid https url must be accepted");
+    assert.equal(webhook.getWebhookTarget(db, id)?.url, next);
+  });
+
+  it("leaves the url alone when the patch does not mention it", () => {
+    reset();
+    const id = makeTarget({ name: "Generic", preset: "generic", url: good() });
+
+    const out = webhook.updateWebhookTarget(db, id, { name: "renamed" });
+    assert.ok(!("error" in out));
+    assert.equal(webhook.getWebhookTarget(db, id)?.url, good());
+  });
+});
