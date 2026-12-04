@@ -11,6 +11,7 @@ import {
   DOC_GROUPS,
   DOCS,
   docBySlug,
+  docSlugForFile,
   stripFrontmatter,
   type DocPage,
 } from "@/docs/catalog";
@@ -20,37 +21,20 @@ function githubBlob(file: string) {
   return `${REPO_URL}/blob/master/${file}`;
 }
 
+/**
+ * A relative markdown link inside a doc, pointed at the page that serves it.
+ *
+ * The catalog answers this, rather than a map kept here: the docs now include
+ * files that are discovered (every changelog) and files that are generated
+ * (the skill's per-tool references), and neither can be listed by hand without
+ * going stale. Matching on the catalog's own paths means a new file is linkable
+ * the moment it exists.
+ */
 function resolveDocHref(href: string | undefined): string | null {
   if (!href) return null;
   if (/^https?:\/\//i.test(href) || href.startsWith("mailto:")) return null;
-  const cleaned = href.split("#")[0].replace(/^\.\//, "");
-  const map: Record<string, string> = {
-    "NETWORK.md": "/docs/network",
-    "API.md": "/docs/api",
-    "DATABASE.md": "/docs/database",
-    "SYNC.md": "/docs/sync",
-    "AGENT_SETUP.md": "/docs/setup",
-    "AGENT_UPGRADE.md": "/docs/upgrade",
-    "AGENT_HOOKS.md": "/docs/hooks",
-    "LIFE_OS.md": "/docs/overview",
-    "skills/life-os/SKILL.md": "/docs/skill",
-    "../../AGENT_SETUP.md": "/docs/setup",
-    "../../API.md": "/docs/api",
-  };
-  const key = Object.keys(map).find((k) => cleaned.endsWith(k));
-  if (key) return map[key];
-
-  /*
-   * Changelogs resolve by shape rather than by name, so a new release needs no
-   * entry here — same reason the catalog globs them instead of listing them.
-   * Matches "changelog/3.0.1.md" from the index and a bare "3.0.1.md" from a
-   * sibling changelog, and only a version-shaped name, so an ordinary doc that
-   * happens to sit in the folder is left to fall through.
-   */
-  const changelog = /(?:^|\/)(\d+(?:\.\d+)+)\.md$/.exec(cleaned);
-  if (changelog) return `/docs/changelog-${changelog[1].replace(/\./g, "-")}`;
-
-  return null;
+  const slug = docSlugForFile(href);
+  return slug ? `/docs/${slug}` : null;
 }
 
 export function DocsPage() {

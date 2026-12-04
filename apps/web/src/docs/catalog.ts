@@ -63,6 +63,52 @@ function changelogDescription(markdown: string, version: string): string {
   return firstSentence.length > 160 ? `${firstSentence.slice(0, 157)}...` : firstSentence;
 }
 
+/**
+ * The skill's reference files are discovered the same way, and for the same
+ * reason.
+ *
+ * A skill is a directory: `SKILL.md` is the entry point an agent host indexes,
+ * and `references/` holds the per-tool and per-topic detail it loads only when
+ * it needs that one thing. Five of those files are *generated* from the MCP
+ * tool tables, so a hand-written entry per file here would go stale the moment
+ * a tool gains a parameter — and the docs site would be the last place anyone
+ * noticed.
+ */
+const SKILL_REFERENCE_SOURCES = import.meta.glob(
+  "../../../../docs/skills/life-os/references/*.md",
+  { query: "?raw", import: "default", eager: true },
+) as Record<string, string>;
+
+/** The file's own `# Heading`, so the nav cannot disagree with the page. */
+function firstHeading(markdown: string, fallback: string): string {
+  return /^#\s+(.+)$/m.exec(markdown)?.[1]?.trim() ?? fallback;
+}
+
+/** The sentence under that heading — every reference file opens with one. */
+function firstParagraph(markdown: string, fallback: string): string {
+  const body = markdown.replace(/^#\s+.+$/m, "").replace(/^\s+/, "");
+  const para = body.split(/\n\s*\n/)[0]?.replace(/\s+/g, " ").trim();
+  if (!para) return fallback;
+  const sentence = /^(.*?[.!?])(\s|$)/.exec(para)?.[1] ?? para;
+  return sentence.length > 160 ? `${sentence.slice(0, 157)}...` : sentence;
+}
+
+const SKILL_REFERENCE_DOCS: DocPage[] = Object.entries(SKILL_REFERENCE_SOURCES)
+  .map(([path, markdown]) => {
+    const name = path.split("/").pop()?.replace(/\.md$/, "") ?? path;
+    return {
+      slug: `skill-${name.replace(/_/g, "-")}`,
+      title: firstHeading(markdown, name),
+      group: "Agent" as const,
+      file: `docs/skills/life-os/references/${name}.md`,
+      description: firstParagraph(markdown, "Part of the life-os skill."),
+      markdown,
+      name,
+    };
+  })
+  .sort((a, b) => a.name.localeCompare(b.name))
+  .map(({ name: _name, ...page }) => page);
+
 const CHANGELOG_DOCS: DocPage[] = Object.entries(CHANGELOG_SOURCES)
   .map(([path, markdown]) => {
     const version = path.split("/").pop()?.replace(/\.md$/, "") ?? path;
@@ -145,9 +191,11 @@ export const DOCS: DocPage[] = [
     title: "Agent skill",
     group: "Agent",
     file: "docs/skills/life-os/SKILL.md",
-    description: "MCP tools, the two-noun model, cards, goals, nightly check-in.",
+    description:
+      "The entry point: five tools, the two-noun model, the rules, the nightly check-in.",
     markdown: skill,
   },
+  ...SKILL_REFERENCE_DOCS,
   {
     slug: "hooks",
     title: "Agent hooks",
@@ -170,6 +218,25 @@ export const DOC_GROUPS: DocGroup[] = ["Start", "API", "Agent", "Project"];
 
 export function docBySlug(slug: string | undefined): DocPage {
   return DOCS.find((d) => d.slug === slug) ?? DOCS[0];
+}
+
+/**
+ * A markdown link inside a doc, resolved to the slug that serves that file.
+ *
+ * Matched against the catalog's own `file` values rather than a hand-kept map,
+ * so a doc that is discovered (a changelog, a skill reference) is linkable the
+ * moment it exists. The href is matched by its tail because the docs write
+ * relative links from wherever they sit — `references/art.md` from the skill,
+ * `../../../API.md` from inside `references/`, both naming the same files.
+ */
+export function docSlugForFile(href: string): string | null {
+  const cleaned = href
+    .split("#")[0]
+    .replace(/^\.\//, "")
+    .replace(/^(?:\.\.\/)+/, "");
+  if (!cleaned.endsWith(".md")) return null;
+  const hit = DOCS.find((d) => d.file === cleaned || d.file.endsWith(`/${cleaned}`));
+  return hit?.slug ?? null;
 }
 
 export function stripFrontmatter(markdown: string): string {
