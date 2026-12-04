@@ -49,10 +49,23 @@ function committed(tool: string): string {
 }
 
 describe("the generated reference pages", () => {
-  it("is one file per tool, named for the tool, and nothing else", () => {
+  it("is one generated file per tool, named for the tool", () => {
+    /*
+     * Scoped to the `lifeos_*` namespace, because the directory is shared.
+     * `references/` is the skill's whole reference shelf: these generated tool
+     * pages sit beside hand-written prose — cards, goals, art, webhooks — that
+     * no table could produce, and SKILL.md points at both kinds the same way.
+     *
+     * The property worth protecting is narrower than "nothing else exists": a
+     * generated page must not outlive the tool it documents. So the set of
+     * `lifeos_*.md` files has to be exactly the tool table, which means a
+     * renamed or deleted tool leaves an orphan and fails here. It also keeps
+     * that prefix meaning "generated" — add `lifeos_tips.md` by hand and this
+     * test asks which tool it belongs to.
+     */
     const found = fs
       .readdirSync(dir)
-      .filter((f) => f.endsWith(".md"))
+      .filter((f) => f.endsWith(".md") && f.startsWith("lifeos_"))
       .sort();
     assert.deepEqual(
       found,
