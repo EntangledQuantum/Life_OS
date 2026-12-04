@@ -14,7 +14,7 @@ an order to it that this document does not teach, and getting that order wrong
 leaves the user's phone dead. §1 tells you how to find out which case you are
 in, and it is the first thing you should do.
 
-This is **Life OS 3.0, protocol 4**. Clients ask the server only for what
+This is **Life OS 3.0.1, protocol 4**. Clients ask the server only for what
 changed since they last asked, so an unchanged poll is 314 bytes rather than
 2.26 MB and artwork is fetched once by URL rather than re-sent as base64 every
 few seconds. You mostly do not have to care — you talk MCP, the apps talk sync —

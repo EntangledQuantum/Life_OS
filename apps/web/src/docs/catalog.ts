@@ -5,6 +5,8 @@
 import lifeOs from "@docs/LIFE_OS.md?raw";
 import setup from "@docs/AGENT_SETUP.md?raw";
 import upgrade from "@docs/AGENT_UPGRADE.md?raw";
+import changelog300 from "@docs/changelog/3.0.0.md?raw";
+import changelog301 from "@docs/changelog/3.0.1.md?raw";
 import api from "@docs/API.md?raw";
 import sync from "@docs/SYNC.md?raw";
 import network from "@docs/NETWORK.md?raw";
@@ -44,12 +46,29 @@ export const DOCS: DocPage[] = [
   },
   {
     slug: "upgrade",
-    title: "Upgrade to 3.0",
+    title: "Upgrade",
     group: "Start",
     file: "docs/AGENT_UPGRADE.md",
     description:
-      "Already running Life OS? Move the server, your hooks and your phone to 3.0, in that order.",
+      "Already running Life OS? Which changelogs apply to the version you are on, and in what order.",
     markdown: upgrade,
+  },
+  {
+    slug: "changelog-3-0-1",
+    title: "Changelog 3.0.1",
+    group: "Start",
+    file: "docs/changelog/3.0.1.md",
+    description: "The MCP tool surface: no protocol change, no migration, no phone reinstall.",
+    markdown: changelog301,
+  },
+  {
+    slug: "changelog-3-0-0",
+    title: "Changelog 3.0.0",
+    group: "Start",
+    file: "docs/changelog/3.0.0.md",
+    description:
+      "The sync protocol: protocol 4, migration 15, and why the server and phone move together.",
+    markdown: changelog300,
   },
   {
     slug: "api",
