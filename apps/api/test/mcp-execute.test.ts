@@ -168,6 +168,76 @@ describe("running a script", () => {
   });
 });
 
+/* -------------------------------------------------------------- the audit */
+
+describe("the audit log", () => {
+  it("records every inner call where it outlives the conversation", async () => {
+    /*
+     * `calls` in the reply is for the model and goes when the conversation
+     * goes. A script collapses twenty operations into one visible step, and
+     * the only honest answer to "what did that call actually do?" a week later
+     * is a record kept outside the response.
+     *
+     * A file rather than a table: a table is a migration, and a migration
+     * turns a patch release into one the changelog has to warn about.
+     */
+    const { auditLogPath } = await import("../src/mcp/execute.js");
+    const file = auditLogPath();
+    assert.equal(
+      path.dirname(file),
+      path.join(path.dirname(process.env.DATABASE_PATH!), "audit"),
+      "the log must sit beside the database, like backups",
+    );
+
+    const before = fs.existsSync(file)
+      ? fs.readFileSync(file, "utf8").split("\n").filter(Boolean).length
+      : 0;
+
+    await run(
+      `
+      lifeos_query({ entity: "settings" });
+      try { lifeos_query({ entity: "nonsense" }); } catch (e) {}
+      lifeos_apply({ ops: [{ op: "task.create", title: "Audited by a script" }] });
+      return "done";
+      `,
+      { allowWrites: true },
+    );
+
+    const lines = fs.readFileSync(file, "utf8").split("\n").filter(Boolean);
+    assert.equal(lines.length - before, 3, "one line per inner call, no more");
+    const added = lines.slice(before).map((line) => JSON.parse(line));
+
+    for (const entry of added) {
+      assert.match(entry.at, /^\d{4}-\d{2}-\d{2}T/);
+      assert.equal(typeof entry.run, "string");
+      assert.equal(typeof entry.ms, "number");
+    }
+    // One run id for the whole script, so its lines can be read together.
+    assert.equal(new Set(added.map((e) => e.run)).size, 1);
+    assert.deepEqual(
+      added.map((e) => [e.seq, e.tool, e.ok]),
+      [
+        [1, "lifeos_query", true],
+        [2, "lifeos_query", false],
+        [3, "lifeos_apply", true],
+      ],
+    );
+    // The arguments, because "it dismissed forty tasks" is the question.
+    assert.equal(added[2].args.ops[0].title, "Audited by a script");
+    assert.match(added[1].error, /Unknown entity/);
+  });
+
+  it("is JSON Lines, so it can be read with tail and jq", async () => {
+    const { auditLogPath } = await import("../src/mcp/execute.js");
+    const text = fs.readFileSync(auditLogPath(), "utf8");
+    assert.ok(text.endsWith("\n"), "a half-written last line");
+    for (const line of text.split("\n").filter(Boolean)) {
+      assert.doesNotThrow(() => JSON.parse(line), `not a JSON line: ${line}`);
+      assert.ok(!line.includes("\n"));
+    }
+  });
+});
+
 /* ------------------------------------------------------------ the sandbox */
 
 describe("what the script can see", () => {

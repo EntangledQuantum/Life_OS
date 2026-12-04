@@ -38,7 +38,10 @@
  */
 import { Worker } from "node:worker_threads";
 import fs from "node:fs";
+import path from "node:path";
+import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
+import { resolveDbPath } from "@life-os/db";
 import type { CallContext, ToolCallRecord } from "./dispatch.js";
 import { SANDBOX_TOOLS } from "./tools.js";
 
@@ -150,26 +153,99 @@ function callResultCeiling(budget: ExecuteBudget): number {
 /* ------------------------------------------------------------- the audit */
 
 /**
- * One line per inner call, to the operator's log as well as to the caller.
+ * One line per inner call: to the operator's log, and to a file that outlives
+ * the conversation.
  *
  * `calls` in the reply is for the model, so it can say what actually happened
- * rather than what it asked for. This is for everyone else: a script turns
- * twenty operations into one visible step, and that lost visibility is the
- * thing this path trades away. Without a record outside the response, a
- * `lifeos_execute` that quietly dismissed forty tasks leaves nothing behind
- * once the conversation is gone.
+ * rather than what it asked for. These two are for everyone else. A script
+ * turns twenty operations into one visible step, and that lost visibility is
+ * the thing this path trades away — a `lifeos_execute` that quietly dismissed
+ * forty tasks has to leave something behind once the conversation is gone, and
+ * a process log that was never captured is not something.
  *
- * stderr, not stdout — stdout is the stdio transport's JSON-RPC stream, and a
- * log line in it corrupts the frame.
+ * A file rather than a table, deliberately: a table means a migration, and a
+ * migration turns a patch release into one the changelog has to warn about.
+ * This is append-only JSON Lines next to the database, beside `backups/`,
+ * readable with `tail` or `jq` and trivially greppable for a tool name.
+ *
+ * stderr, not stdout, for the console half — stdout is the stdio transport's
+ * JSON-RPC stream and a log line in it corrupts the frame.
  */
-function audit(record: ToolCallRecord): void {
+function audit(record: ToolCallRecord, run: string): void {
   const args = JSON.stringify(record.args);
   console.error(
-    `[mcp:execute] #${record.seq} ${record.name} ` +
+    `[mcp:execute] ${run} #${record.seq} ${record.name} ` +
       `${record.ok ? "ok" : "FAILED"} ${record.ms}ms ${record.bytes}b ` +
       `args=${args.length > 400 ? `${args.slice(0, 400)}…` : args}` +
       `${record.error ? ` error=${record.error}` : ""}`,
   );
+  appendAuditLine(record, run);
+}
+
+/** `data/audit/mcp-execute.jsonl`, beside the database and its backups. */
+export function auditLogPath(): string {
+  return path.join(path.dirname(resolveDbPath()), "audit", "mcp-execute.jsonl");
+}
+
+/**
+ * How large the log may get before it is rolled over, and how much history
+ * that leaves: one previous file, so at most twice this on disk.
+ *
+ * Four mebibytes is tens of thousands of calls — far more than a single user
+ * can generate in months of scripting, and small enough that it cannot quietly
+ * become the largest thing in the data directory.
+ */
+const AUDIT_MAX_BYTES = 4 * 1024 * 1024;
+
+/**
+ * Stop trying after the first failure.
+ *
+ * A read-only data directory or a full disk must not turn every inner call
+ * into another failed write and another warning; and it must never fail the
+ * call itself, because the write it is recording has already happened.
+ */
+let auditBroken = false;
+
+function appendAuditLine(record: ToolCallRecord, run: string): void {
+  if (auditBroken) return;
+  try {
+    const file = auditLogPath();
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+
+    // Rolled before the write rather than after, so the cap is a cap rather
+    // than a cap plus one line.
+    try {
+      if (fs.statSync(file).size >= AUDIT_MAX_BYTES) {
+        fs.renameSync(file, `${file}.1`);
+      }
+    } catch {
+      /* no file yet, or a rename another process won; either is fine */
+    }
+
+    fs.appendFileSync(
+      file,
+      `${JSON.stringify({
+        at: new Date().toISOString(),
+        run,
+        seq: record.seq,
+        tool: record.name,
+        args: record.args,
+        ok: record.ok,
+        ms: record.ms,
+        bytes: record.bytes,
+        ...(record.error ? { error: record.error } : {}),
+      })}\n`,
+      "utf8",
+    );
+  } catch (error) {
+    auditBroken = true;
+    console.error(
+      `[mcp:execute] the audit log cannot be written, so inner calls are only ` +
+        `in this process's stderr from here on: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+    );
+  }
 }
 
 /* ------------------------------------------------------------- truncation */
@@ -290,6 +366,9 @@ export async function runExecute(
   const budget = clampBudget(args);
   const calls: ToolCallRecord[] = [];
   const started = Date.now();
+  /* Short, and only has to be unique among recent runs: it is what groups one
+   * script's lines together in the audit log. */
+  const run = randomUUID().slice(0, 8);
 
   const refuse = (error: string): ExecuteResult => ({
     ok: false,
@@ -534,7 +613,7 @@ export async function runExecute(
           record.error = error instanceof Error ? error.message : String(error);
           reply(id, { ok: false, error: record.error });
         } finally {
-          audit(record);
+          audit(record, run);
         }
       })();
     });
