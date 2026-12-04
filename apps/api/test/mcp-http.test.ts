@@ -721,6 +721,39 @@ describe("lifeos_query", () => {
     assert.equal(fullRow.imageData, data);
   });
 
+  it("carries every closed set a caller has to write against", async () => {
+    /*
+     * `lifeos_get_goal_syntax` was a tool and is now a section of the skill,
+     * which is right for the prose — but the vocabularies are not prose. A
+     * model that has not loaded the skill still has to be able to write a
+     * condition, and that needs the comparison operators and the windows, not
+     * just the metric names.
+     */
+    const caps = (await callTool("lifeos_query", { entity: "capabilities" }))
+      .result;
+    for (const key of [
+      "taskKinds",
+      "repeatRules",
+      "webhookEvents",
+      "goalMetrics",
+      "goalConditionOps",
+      "goalWindows",
+      "celebrationThemes",
+      "applyOps",
+      "queryEntities",
+      "tools",
+    ]) {
+      assert.ok(
+        Array.isArray(caps[key]) && caps[key].length > 0,
+        `capabilities is missing ${key}`,
+      );
+    }
+    assert.ok(caps.goalConditionOps.includes(">="));
+    assert.ok(caps.goalWindows.includes("30d"));
+    assert.equal(caps.applyOps.length, 26);
+    assert.deepEqual(caps.tools, FIVE);
+  });
+
   it("refuses an entity it does not have, and lists the ones it does", async () => {
     const message = await callExpectingError("lifeos_query", { entity: "wishes" });
     assert.match(message, /Unknown entity/);

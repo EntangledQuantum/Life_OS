@@ -596,6 +596,8 @@ export const SHAPES: Record<string, Shape> = {
       repeatRules: "string[]",
       webhookEvents: "string[]",
       goalMetrics: "string[]",
+      goalConditionOps: "string[]",
+      goalWindows: "string[]",
       celebrationThemes: "string[]",
       notificationSounds: "string[]",
       scheduleRule: "string",

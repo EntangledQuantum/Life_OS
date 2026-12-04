@@ -22,7 +22,9 @@
 import {
   ACTIVITIES,
   CELEBRATION_THEMES,
+  COMPARE_OPS,
   GOAL_METRICS,
+  GOAL_WINDOWS,
   NOTIFICATION_SOUND_IDS,
   REPEAT_RULES,
   TASK_KINDS,
@@ -705,6 +707,10 @@ export const CAPABILITY_VOCABULARIES = {
   repeatRules: [...REPEAT_RULES],
   webhookEvents: [...WEBHOOK_EVENTS],
   goalMetrics: [...GOAL_METRICS],
+  // The operator and window sets a goal condition is written from. Without
+  // them a model has the metric names and no way to compare against one.
+  goalConditionOps: [...COMPARE_OPS],
+  goalWindows: [...GOAL_WINDOWS],
   celebrationThemes: [...CELEBRATION_THEMES],
   notificationSounds: [...NOTIFICATION_SOUND_IDS],
 };
