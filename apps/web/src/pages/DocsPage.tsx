@@ -33,16 +33,24 @@ function resolveDocHref(href: string | undefined): string | null {
     "AGENT_UPGRADE.md": "/docs/upgrade",
     "AGENT_HOOKS.md": "/docs/hooks",
     "LIFE_OS.md": "/docs/overview",
-    // Matched with endsWith, so the bare name also covers "changelog/3.0.0.md"
-    // from the index and "3.0.0.md" from a sibling changelog.
-    "3.0.0.md": "/docs/changelog-3-0-0",
-    "3.0.1.md": "/docs/changelog-3-0-1",
     "skills/life-os/SKILL.md": "/docs/skill",
     "../../AGENT_SETUP.md": "/docs/setup",
     "../../API.md": "/docs/api",
   };
   const key = Object.keys(map).find((k) => cleaned.endsWith(k));
-  return key ? map[key] : null;
+  if (key) return map[key];
+
+  /*
+   * Changelogs resolve by shape rather than by name, so a new release needs no
+   * entry here — same reason the catalog globs them instead of listing them.
+   * Matches "changelog/3.0.1.md" from the index and a bare "3.0.1.md" from a
+   * sibling changelog, and only a version-shaped name, so an ordinary doc that
+   * happens to sit in the folder is left to fall through.
+   */
+  const changelog = /(?:^|\/)(\d+(?:\.\d+)+)\.md$/.exec(cleaned);
+  if (changelog) return `/docs/changelog-${changelog[1].replace(/\./g, "-")}`;
+
+  return null;
 }
 
 export function DocsPage() {

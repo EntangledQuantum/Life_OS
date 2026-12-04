@@ -5,8 +5,6 @@
 import lifeOs from "@docs/LIFE_OS.md?raw";
 import setup from "@docs/AGENT_SETUP.md?raw";
 import upgrade from "@docs/AGENT_UPGRADE.md?raw";
-import changelog300 from "@docs/changelog/3.0.0.md?raw";
-import changelog301 from "@docs/changelog/3.0.1.md?raw";
 import api from "@docs/API.md?raw";
 import sync from "@docs/SYNC.md?raw";
 import network from "@docs/NETWORK.md?raw";
@@ -25,6 +23,61 @@ export type DocPage = {
   description: string;
   markdown: string;
 };
+
+/**
+ * Changelogs are discovered, not listed.
+ *
+ * `docs/AGENT_UPGRADE.md` promises that adding a release means adding one file
+ * to `docs/changelog/` and touching nothing else. A hand-written entry per
+ * changelog here would quietly break that promise: the file would be correct on
+ * GitHub, where agents read it, and missing from the docs site, where people
+ * do. A relative pattern rather than the `@docs` alias because `import.meta.glob`
+ * takes a literal it can resolve at build time.
+ */
+const CHANGELOG_SOURCES = import.meta.glob("../../../../docs/changelog/*.md", {
+  query: "?raw",
+  import: "default",
+  eager: true,
+}) as Record<string, string>;
+
+/** `3.0.10` sorts above `3.0.9`, which a string comparison gets wrong. */
+function compareVersionsDesc(a: string, b: string): number {
+  const pa = a.split(".").map(Number);
+  const pb = b.split(".").map(Number);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i += 1) {
+    const diff = (pb[i] ?? 0) - (pa[i] ?? 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
+
+/*
+ * The one-liner comes from the file's own "**What changed:**" opening, so the
+ * description cannot drift from the changelog the way a copy here would.
+ */
+function changelogDescription(markdown: string, version: string): string {
+  const match = /\*\*What changed:\*\*\s*([\s\S]*?)(?:\n\n|$)/.exec(markdown);
+  const sentence = match?.[1]?.replace(/\s+/g, " ").replace(/\*\*/g, "").trim();
+  if (!sentence) return `What changed coming into ${version}.`;
+  const firstSentence = /^(.*?[.!?])(\s|$)/.exec(sentence)?.[1] ?? sentence;
+  return firstSentence.length > 160 ? `${firstSentence.slice(0, 157)}...` : firstSentence;
+}
+
+const CHANGELOG_DOCS: DocPage[] = Object.entries(CHANGELOG_SOURCES)
+  .map(([path, markdown]) => {
+    const version = path.split("/").pop()?.replace(/\.md$/, "") ?? path;
+    return {
+      slug: `changelog-${version.replace(/\./g, "-")}`,
+      title: `Changelog ${version}`,
+      group: "Start" as const,
+      file: `docs/changelog/${version}.md`,
+      description: changelogDescription(markdown, version),
+      markdown,
+      version,
+    };
+  })
+  .sort((a, b) => compareVersionsDesc(a.version, b.version))
+  .map(({ version: _version, ...page }) => page);
 
 export const DOCS: DocPage[] = [
   {
@@ -53,23 +106,7 @@ export const DOCS: DocPage[] = [
       "Already running Life OS? Which changelogs apply to the version you are on, and in what order.",
     markdown: upgrade,
   },
-  {
-    slug: "changelog-3-0-1",
-    title: "Changelog 3.0.1",
-    group: "Start",
-    file: "docs/changelog/3.0.1.md",
-    description: "The MCP tool surface: no protocol change, no migration, no phone reinstall.",
-    markdown: changelog301,
-  },
-  {
-    slug: "changelog-3-0-0",
-    title: "Changelog 3.0.0",
-    group: "Start",
-    file: "docs/changelog/3.0.0.md",
-    description:
-      "The sync protocol: protocol 4, migration 15, and why the server and phone move together.",
-    markdown: changelog300,
-  },
+  ...CHANGELOG_DOCS,
   {
     slug: "api",
     title: "HTTP API",
