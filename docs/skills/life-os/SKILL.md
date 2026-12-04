@@ -81,11 +81,18 @@ not all five.**
 Entities for `lifeos_query`: `tasks`, `habits`, `goals`, `properties`,
 `webhook_targets`, `webhook_deliveries`, `achievements`, `quests`,
 `study_sessions`, `settings`, `xp_model`, `capabilities`, `backups`,
-`workload`, `range`, `history`, `export`.
+`workload`, `range`, `history`, `export`, `reference`.
 
 Ops for `lifeos_apply` are `<noun>.<verb>` — `task.create`, `habit.update`,
 `goal.evaluate`, `property.increment`, `webhook.create`, `xp.rebalance`,
 `backup.now`, `setup.instance`, and the rest. The file lists all of them.
+
+**No filesystem?** If you are a hosted model behind an MCP gateway with no
+shell, ask the server for the page instead of opening it:
+`lifeos_query { "entity": "reference", "tool": "lifeos_apply" }` returns that
+file's exact bytes, and the same call without `tool` lists what is available.
+Same generator, so it cannot drift from the copy in the repository. Prefer the
+file when you have one — it costs the server nothing.
 
 **Calling a retired name is safe.** The old fifty-six are refused with an error
 that names the tool and argument to use instead, so an older prompt fails
