@@ -20,5 +20,10 @@ dist-pages
 # Rolling database snapshots (data/backups/lifeos-*.db)
 data/backups/
 
+# What lifeos_execute scripts did, one JSON line per inner tool call. The
+# user's own activity, like the database itself: kept on the machine, never
+# committed.
+data/audit/
+
 # Agent worktrees: real git checkouts, never content of this repo
 .claude/worktrees/

@@ -16,6 +16,94 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 import { createMcpServer } from "./server.js";
 
 /**
+ * JSON-RPC code for a request whose headers contradict its body.
+ *
+ * Spec 2026-07-28 reserves -32020..-32099 for MCP and gives this one the name
+ * `HeaderMismatch`, paired with HTTP 400.
+ */
+const HEADER_MISMATCH = -32020;
+
+/**
+ * `Mcp-Name` carries a tool name, which may not be plain ASCII. The spec wraps
+ * a non-ASCII value in this sentinel, and it has to be decoded before the
+ * value can be compared with the body.
+ */
+function decodeHeaderValue(raw: string): string {
+  const match = /^=\?base64\?(.*)\?=$/.exec(raw);
+  if (!match) return raw;
+  try {
+    return Buffer.from(match[1]!, "base64").toString("utf8");
+  } catch {
+    return raw;
+  }
+}
+
+/**
+ * Check the 2026-07-28 request-metadata headers against the body — when they
+ * are there.
+ *
+ * The headers exist so a gateway can route and authorise a call without
+ * parsing the body, which only works if a server that *does* parse the body
+ * refuses any disagreement between the two. Otherwise the headers become a
+ * place to lie: claim `Mcp-Method: tools/list` to get past a proxy that only
+ * allows reads, and send `tools/call` in the body.
+ *
+ * **Validated when present, never required.** The spec makes them mandatory
+ * for clients on that revision, but the SDK we are on negotiates 2025-11-25 at
+ * newest and no current client sends them — so demanding them would 400 every
+ * real caller to satisfy a revision none of them speaks. Checking what does
+ * arrive costs one string compare and closes the lie; requiring it closes the
+ * server. A batch body is skipped: the headers describe a single request, and
+ * the spec does not define them for anything else.
+ *
+ * Returns the problem, or null if there is nothing to complain about.
+ */
+function headerMismatch(
+  c: Context,
+  body: unknown,
+): { message: string } | null {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return null;
+
+  const envelope = body as {
+    method?: unknown;
+    params?: { name?: unknown; uri?: unknown };
+  };
+
+  const method = c.req.header("Mcp-Method");
+  if (method !== undefined && typeof envelope.method === "string") {
+    const claimed = decodeHeaderValue(method);
+    if (claimed !== envelope.method) {
+      return {
+        message:
+          `Mcp-Method says "${claimed}" and the body says "${envelope.method}". ` +
+          `The header is what a gateway routes on, so a request where the two ` +
+          `disagree is refused rather than guessed at.`,
+      };
+    }
+  }
+
+  const name = c.req.header("Mcp-Name");
+  const bodyName =
+    typeof envelope.params?.name === "string"
+      ? envelope.params.name
+      : typeof envelope.params?.uri === "string"
+        ? envelope.params.uri
+        : undefined;
+  if (name !== undefined && bodyName !== undefined) {
+    const claimed = decodeHeaderValue(name);
+    if (claimed !== bodyName) {
+      return {
+        message:
+          `Mcp-Name says "${claimed}" and the body names "${bodyName}". ` +
+          `Refused for the same reason: the header is the part a gateway can see.`,
+      };
+    }
+  }
+
+  return null;
+}
+
+/**
  * One server and one transport per request, and nothing kept between them.
  *
  * Stateless is the right shape here rather than a concession. Sessions exist so
@@ -38,6 +126,11 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
    * timer — for every agent that ever connected, to carry messages that do not
    * exist. Clients handle the 405 and use POST, which is the only thing they
    * need.
+   *
+   * Spec 2026-07-28 since removed the GET stream and session ids from the
+   * transport outright, and says a server on that revision should answer GET
+   * with 405. So this was not a concession to be undone later — it is where
+   * the spec went, and the code already reads as that revision wants.
    */
   if (c.req.method !== "POST") {
     return c.json(
@@ -52,6 +145,34 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
       },
       405,
       { Allow: "POST" },
+    );
+  }
+
+  /*
+   * Cloned before anything reads it, because the transport needs the original
+   * body intact. Reading the clone is the only way to compare the request
+   * metadata headers with what they claim to describe.
+   */
+  let body: unknown;
+  try {
+    body = await c.req.raw.clone().json();
+  } catch {
+    // Not JSON, or no body. The transport will say so better than we can.
+    body = undefined;
+  }
+
+  const mismatch = headerMismatch(c, body);
+  if (mismatch) {
+    return c.json(
+      {
+        jsonrpc: "2.0",
+        error: { code: HEADER_MISMATCH, message: mismatch.message },
+        id:
+          body && typeof body === "object" && "id" in body
+            ? ((body as { id: unknown }).id as string | number | null)
+            : null,
+      },
+      400,
     );
   }
 

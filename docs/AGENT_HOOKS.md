@@ -92,12 +92,14 @@ finishes something.
 
 Then register the target from your agent:
 
-```
-lifeos_add_webhook_target
-  name: "OpenClaw"
-  url: "http://127.0.0.1:18789/hooks/wake"
-  preset: "openclaw"
-  secret: "<the same hooks.token>"
+```json
+lifeos_apply { "ops": [{
+  "op": "webhook.create",
+  "name": "OpenClaw",
+  "url": "http://127.0.0.1:18789/hooks/wake",
+  "preset": "openclaw",
+  "secret": "<the same hooks.token>"
+}] }
 ```
 
 **That `127.0.0.1` is Life OS's loopback, not yours.** Life OS resolves this URL
@@ -105,8 +107,9 @@ and makes the call, so it only works when OpenClaw is on the same machine. In a
 container, use the host address the container is published on — often
 `http://host.docker.internal:18789/…` from the host's side, or the host's LAN
 IP — and make sure the port is actually published. Confirm with
-`lifeos_test_webhook_target` rather than waiting on a real completion:
-`lifeos_list_webhook_deliveries` then shows the status or the connection error.
+`lifeos_apply {"ops": [{"op": "webhook.test", "id": "..."}]}` rather than
+waiting on a real completion: `lifeos_query {"entity": "webhook_deliveries"}`
+then shows the status or the connection error.
 
 Life OS sends `Authorization: Bearer <token>` — query-string tokens are
 rejected by OpenClaw, so the secret never appears in a URL. The body is
@@ -187,19 +190,22 @@ platforms:
 
 Then register it:
 
-```
-lifeos_add_webhook_target
-  name: "Hermes"
-  url: "http://127.0.0.1:8644/webhooks/lifeos"
-  preset: "hermes"
-  secret: "<the same route secret>"
+```json
+lifeos_apply { "ops": [{
+  "op": "webhook.create",
+  "name": "Hermes",
+  "url": "http://127.0.0.1:8644/webhooks/lifeos",
+  "preset": "hermes",
+  "secret": "<the same route secret>"
+}] }
 ```
 
 Same caveat as above: **Life OS is what resolves this URL.** Loopback is right
 only when Hermes runs on the same machine. From a container it has to be an
 address Life OS can reach — the host's LAN IP with 8644 published — and the
 symptom of getting it wrong is silence, not an error, because the failure
-happens on Life OS's side. `lifeos_list_webhook_deliveries` is where it shows up.
+happens on Life OS's side. `lifeos_query {"entity": "webhook_deliveries"}` is
+where it shows up.
 
 Life OS uses the **generic V2** scheme: `X-Webhook-Signature-V2` is
 `HMAC-SHA256(secret, "<timestamp>.<body>")` in hex, with `X-Webhook-Timestamp`
@@ -240,10 +246,10 @@ sends the payload with an `X-LifeOS-Secret` header and no signing.
 curl -s http://127.0.0.1:8787/health
 
 # Did my webhook actually arrive?
-#   lifeos_test_webhook_target   → sends a throwaway event now
-#   lifeos_list_webhook_deliveries → status and error for recent attempts
+#   lifeos_apply {"ops":[{"op":"webhook.test","id":"..."}]}  → throwaway event now
+#   lifeos_query {"entity":"webhook_deliveries"}            → status and error
 ```
 
 A delivery that has been failing for a week and one that was never configured
-used to look identical. They do not any more — `lifeos_list_webhook_deliveries`
-shows the attempt count, the HTTP status, and the error.
+used to look identical. They do not any more — `lifeos_query {"entity":
+"webhook_deliveries"}` shows the attempt count, the HTTP status, and the error.

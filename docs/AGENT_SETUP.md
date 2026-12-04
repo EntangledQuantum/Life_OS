@@ -14,7 +14,7 @@ an order to it that this document does not teach, and getting that order wrong
 leaves the user's phone dead. §1 tells you how to find out which case you are
 in, and it is the first thing you should do.
 
-This is **Life OS 3.0, protocol 4**. Clients ask the server only for what
+This is **Life OS 3.0.1, protocol 4**. Clients ask the server only for what
 changed since they last asked, so an unchanged poll is 314 bytes rather than
 2.26 MB and artwork is fetched once by URL rather than re-sent as base64 every
 few seconds. You mostly do not have to care — you talk MCP, the apps talk sync —
@@ -285,22 +285,22 @@ Two rules that have caused agents to misread this database. Both look like the
 data is wrong when it is not.
 
 **A list is not the whole table.** A task can carry a `showAt`, and until that
-instant no client displays it — that is the field working. `lifeos_list_tasks`
-returns everything stored by default and marks each row's `visibility`;
-`scope: "visible"` narrows it to what is on screen now. `lifeos_create_task` and
-`lifeos_bulk_create_tasks` tell you, in the response, how many of what you just
-wrote are hidden. **If you scheduled next week and a list looks short, read the
+instant no client displays it — that is the field working.
+`lifeos_query {"entity": "tasks"}` returns everything stored by default and
+marks each row's `visibility`; `scope: "visible"` narrows it to what is on
+screen now. `lifeos_apply` tells you, in the response, how many of the tasks you
+just wrote are hidden. **If you scheduled next week and a list looks short, read the
 `visibility` field before you write it all again.**
 
 **Untimed is not due.** A task with no `eventAt` is open work with no time on
 it — inventory. It is not part of today unless something says it is. Use
-`lifeos_get_workload`, which splits open work into `due` / `upcoming` /
-`missed` / `backlog` / `hidden`, rather than reading a flat list as a plan for
-the day. A backlog of thirty is normal and is not thirty things to do now.
+`lifeos_query {"entity": "workload"}`, which splits open work into `due` /
+`upcoming` / `missed` / `backlog` / `hidden`, rather than reading a flat list as
+a plan for the day. A backlog of thirty is normal and is not thirty things to do now.
 
-**After any bulk write, verify.** `lifeos_get_workload`, or fetch by id, or
-`lifeos_export_json` — not `lifeos_get_today`, which is a screen and will not
-show you what you just scheduled for Thursday.
+**After any bulk write, verify.** `lifeos_query` with `entity: "workload"` or
+`entity: "export"`, or a fetch by id — not `lifeos_day`, which is a screen and
+will not show you what you just scheduled for Thursday.
 
 ---
 
@@ -345,27 +345,31 @@ Ask, in a conversation rather than a form:
    something happens on your side, and write goals against.
 6. **Whether they want you told when something is done.** If yes, set up a
    webhook target so completions reach you without polling —
-   `lifeos_add_webhook_target`, presets in `docs/API.md` → Webhooks.
+   `lifeos_apply {"ops": [{"op": "webhook.create", …}]}`, presets in
+   `docs/API.md` → Webhooks.
 
    **Life OS resolves that URL, not you.** If you are not on their machine,
    `127.0.0.1` in a target means *their* loopback and your listener will never
    see anything — with no error on your side, just events that never arrive.
    Give an address their machine can reach, then prove it with
-   `lifeos_test_webhook_target` and read the result from
-   `lifeos_list_webhook_deliveries`. Do not wait on a real completion to find
-   out.
+   `lifeos_apply {"ops": [{"op": "webhook.test", "id": "..."}]}` and read the
+   result from `lifeos_query {"entity": "webhook_deliveries"}`. Do not wait on a
+   real completion to find out.
 7. **Their notification lead.** Default is 15 minutes before a scheduled thing.
    Some people want an hour.
 8. **Where they are**, if you are not on their machine. Set `timezone` to an
-   IANA name via `lifeos_update_settings`. Without it every time you write is in
-   *your* zone, and you will disagree with their app about which day things
-   happened on. `lifeos_get_settings` tells you what it currently resolves to.
+   IANA name via `lifeos_apply {"ops": [{"op": "settings.update", "timezone":
+   "..."}]}`. Without it every time you write is in *your* zone, and you will
+   disagree with their app about which day things happened on.
+   `lifeos_query {"entity": "settings"}` tells you what it currently resolves
+   to.
 9. **What already tracks their reviews**, if anything. A vault, Anki, a
    spaced-repetition plugin — if one exists, **it owns the dates and Life OS
    does not**. See §5.
 
-Then, and only then, call `lifeos_setup` (MCP) or `POST /api/v1/agent/setup`
-with what they actually told you.
+Then, and only then, apply it in one call —
+`lifeos_apply {"ops": [{"op": "setup.instance", …}]}` over MCP, or
+`POST /api/v1/agent/setup` — with what they actually told you.
 
 ### Afterwards, not during: how it looks
 
@@ -461,10 +465,10 @@ deliberate.
   import from somewhere, tag it (`meta.source`, `meta.externalRef`) so it can be
   synced or removed later without guessing.
 - **After an import or a migration, expect junk.** Duplicates, shells, rows
-  whose original meaning did not survive. `lifeos_bulk_dismiss_tasks` filters by
+  whose original meaning did not survive. The `task.bulk_dismiss` op filters by
   status, kind, creation time, untimed-ness and title, and is a dry run until
-  you pass `confirm:true`. Take a `lifeos_backup_now` first — it is one call and
-  the user's real data is on the other side of it.
+  you pass `confirm:true`. Take a `backup.now` first — it is one op and the
+  user's real data is on the other side of it.
 - **Obsidian**: if they have a vault, it is a memory layer you write to
   yourself. Life OS never touches it. If they do not, ignore this line.
 
@@ -595,10 +599,11 @@ Before you tell them you are done:
 - [ ] Your MCP client lists the Life OS tools, and one read tool returns their
       real data rather than an empty result — an empty one means you are on the
       wrong `DATABASE_PATH` (stdio) or the wrong host (HTTP).
-- [ ] `lifeos_get_settings` shows a `timezone` that matches where they actually
-      live.
-- [ ] `lifeos_get_workload` looks like their real life — if `backlog` is in the
-      hundreds, you imported a catalogue that belongs somewhere else.
+- [ ] `lifeos_query {"entity": "settings"}` shows a `timezone` that matches
+      where they actually live.
+- [ ] `lifeos_query {"entity": "workload"}` looks like their real life — if
+      `backlog` is in the hundreds, you imported a catalogue that belongs
+      somewhere else.
 - [ ] Their habits are in, and the demo ones are gone.
 - [ ] Their goals have real conditions, not just titles — and anything with
       degrees has a ladder rather than one distant bar.

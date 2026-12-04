@@ -140,10 +140,18 @@ const SETUP_PATHS = [
   {
     key: "upgrade",
     tab: "Already running it",
-    heading: "Upgrading to 3.0",
+    heading: "Upgrading",
     line: AGENT_UPGRADE_ONE_LINER,
     doc: AGENT_UPGRADE_URL,
-    note: "It checks what you are on, backs up, gets the new app onto your phone before the server moves, confirms both migrations and verifies the result. No re-pairing, and nothing is wiped.",
+    /*
+     * No version here either, and nothing release-specific. This said "both
+     * migrations" and promised the app would reach the phone before the server
+     * moved — true of the jump to 3.0, and wrong for every upgrade since that
+     * ships no migration and needs no reinstall. What is always true is the
+     * shape: work out the version, read the changelogs that apply, do them in
+     * order.
+     */
+    note: "It works out which version you are on, backs up, then does only the changelogs between you and current, in order. Some releases move your phone app too; it tells you when that applies. Nothing is wiped and you never re-pair.",
   },
 ] as const;
 

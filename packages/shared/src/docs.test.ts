@@ -23,9 +23,15 @@ import { GROWTH_STYLES } from "./constants.js";
  * not mentioned anywhere an agent would look. Adding one is then a two-file
  * change by construction rather than by memory.
  *
- * The three files, and why each is on the list:
+ * The three places, and why each is on the list:
  *
- * - `SKILL.md` — the reference an agent loads to work the app day to day.
+ * - the `life-os` skill — the reference an agent loads to work the app day to
+ *   day. A *directory*, not a file: `SKILL.md` is the entry point a host
+ *   indexes, and `references/` holds the detail it loads only when asked. So
+ *   this checks the whole directory, because "somewhere an agent would look"
+ *   is the property being tested and the split is an addressing detail. Which
+ *   file a name lands in is a judgement about what belongs together; that it
+ *   is written down *at all* is not.
  * - `AGENT_SETUP.md` — what a *new* agent fetches to install and set it up.
  *   This is the one that went stale, because it is the one you never reopen.
  * - `API.md` — the REST surface, for anything not going through MCP.
@@ -35,15 +41,28 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "../../..");
 
 const DOCS = {
-  skill: "docs/skills/life-os/SKILL.md",
+  skill: "docs/skills/life-os",
   setup: "docs/AGENT_SETUP.md",
   api: "docs/API.md",
 } as const;
 
+/** A path that is a directory is read as a skill: entry point plus references. */
 function read(which: keyof typeof DOCS): string {
   const full = path.join(root, DOCS[which]);
   assert.ok(fs.existsSync(full), `missing doc: ${DOCS[which]}`);
-  return fs.readFileSync(full, "utf8");
+  if (!fs.statSync(full).isDirectory()) return fs.readFileSync(full, "utf8");
+
+  const entry = path.join(full, "SKILL.md");
+  assert.ok(fs.existsSync(entry), `missing skill entry point: ${DOCS[which]}/SKILL.md`);
+  const refs = path.join(full, "references");
+  const extra = fs.existsSync(refs)
+    ? fs
+        .readdirSync(refs)
+        .filter((f) => f.endsWith(".md"))
+        .sort()
+        .map((f) => path.join(refs, f))
+    : [];
+  return [entry, ...extra].map((f) => fs.readFileSync(f, "utf8")).join("\n\n");
 }
 
 /** Where each vocabulary has to appear. Prose is free; the names are not. */
