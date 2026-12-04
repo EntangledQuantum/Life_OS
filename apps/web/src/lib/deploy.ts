@@ -86,5 +86,11 @@ export const AGENT_ONE_LINER = `Fetch ${AGENT_SETUP_URL} and set Life OS up for 
  * lands on the right document: the first thing the upgrade file does is work
  * out what the user already has, and the first thing the setup file does is
  * send an upgrader away.
+ *
+ * It names no version, deliberately. This is the sentence a person keeps and
+ * retypes, and a version in it is wrong from the next release onwards — it
+ * would have said "to 3.0" while 3.0.1 was current. The document it points at
+ * states the current version and routes by the one the user is on, so the
+ * version belongs there, in one place that is updated as part of releasing.
  */
-export const AGENT_UPGRADE_ONE_LINER = `Fetch ${AGENT_UPGRADE_URL} and upgrade my Life OS to 3.0`;
+export const AGENT_UPGRADE_ONE_LINER = `Fetch ${AGENT_UPGRADE_URL} and upgrade my Life OS`;
