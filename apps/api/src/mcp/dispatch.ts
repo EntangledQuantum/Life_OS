@@ -103,6 +103,12 @@ import {
   type DaySection,
   type QueryEntity,
 } from "./tools.js";
+import {
+  referenceFor,
+  referencePath,
+  referenceTools,
+  referenceUrl,
+} from "./reference.js";
 import { runExecute } from "./execute.js";
 import { retirementError, unknownToolError } from "./retired.js";
 
@@ -656,6 +662,45 @@ function doQuery(db: LifeOsDb, args: Record<string, unknown>) {
     }
     case "export":
       return wrap(exportAll(db));
+    case "reference": {
+      /*
+       * A tool's reference page, over the wire.
+       *
+       * The main path is the file: the skill is a directory, each description
+       * names its own tool's file, and an agent opens that one. This is the
+       * fallback for an agent that has neither a filesystem nor a shell — a
+       * hosted model behind an MCP gateway can still ask the server for the
+       * page it was pointed at, and gets the same bytes from the same
+       * generator rather than a second copy that can drift.
+       */
+      const want = args.tool === undefined ? "" : String(args.tool);
+      if (!want) {
+        return wrap(
+          {
+            tools: referenceTools(),
+            paths: referenceTools().map((name) => referencePath(name)),
+            note: `One page per tool. Pass \`tool\` — \`lifeos_query {entity: "reference", tool: "lifeos_apply"}\` — and read that page rather than all five.`,
+          },
+          `${referenceTools().length} reference pages, one per tool.`,
+        );
+      }
+      const markdown = referenceFor(want);
+      if (!markdown) {
+        throw new Error(
+          `No reference page for \`${want}\`. There is one per tool: ` +
+            `${TOOL_NAMES.join(", ")}.`,
+        );
+      }
+      return wrap(
+        {
+          tool: want,
+          path: referencePath(want),
+          url: referenceUrl(want),
+          markdown,
+        },
+        `${referencePath(want)} — the whole page, as committed.`,
+      );
+    }
   }
 }
 

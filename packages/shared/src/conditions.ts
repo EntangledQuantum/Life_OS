@@ -243,9 +243,17 @@ export const GOAL_CONDITION_SYNTAX = {
     "Read agent-defined properties with {type:'property'} and built-in stats with {type:'metric'}. " +
     "When the condition first comes true the goal is MET, but it only becomes ACHIEVED once the " +
     "user has seen the celebration animation.",
+  /*
+   * Both surfaces, because both callers read this text: the MCP tools are how
+   * an agent does it, and the REST endpoints are how the apps do. The MCP side
+   * named six retired tools until the fifty-six became five.
+   */
   pushingData:
-    "Define a property once, then push to it: POST /api/v1/properties {key,label,kind:'counter'} " +
-    "then POST /api/v1/properties/<key>/increment {by:1}. Every property has a stable uid you can " +
+    "Define a property once, then push to it. Over MCP: lifeos_apply with " +
+    "{op:'property.define', key, label, kind:'counter'} then " +
+    "{op:'property.increment', key, by:1} — both can go in the same batch as the goal " +
+    "that reads them. Over REST: POST /api/v1/properties {key,label,kind:'counter'} then " +
+    "POST /api/v1/properties/<key>/increment {by:1}. Every property has a stable uid you can " +
     "store alongside your own records.",
   examples: [
     {

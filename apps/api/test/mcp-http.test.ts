@@ -367,65 +367,37 @@ describe("the surface", () => {
     );
   });
 
-  it("declares the sandbox API completely, and declares it truthfully", async () => {
+  it("keeps the detail out of the descriptions, where it would be unconditional", async () => {
     /*
-     * The stub is the single highest-value thing in the description: a model
-     * writing a script reads it and believes it. A shape that drifts from what
-     * the tool returns is worse than no declaration at all, so this checks the
-     * two ways it can lie — a reference to an interface that was never
-     * emitted, and a return type that skips the envelope the tool actually
-     * sends. The second one was a real bug.
-     */
-    const { buildStub } = await import("../src/mcp/tools.js");
-    const stub = buildStub();
-
-    for (const name of ["lifeos_day", "lifeos_do", "lifeos_query", "lifeos_apply"]) {
-      assert.ok(
-        stub.includes(`declare function ${name}`),
-        `${name} is callable from a script but not declared`,
-      );
-    }
-    assert.ok(!stub.includes("lifeos_execute"), "no recursion into the sandbox");
-
-    // `lifeos_query` returns the rows under `result`, not as the value.
-    assert.match(stub, /result: QueryResult\[E\];/);
-    assert.match(stub, /\): \{\s*\n\s*entity: E;/);
-
-    const declared = new Set(
-      [...stub.matchAll(/^(?:interface|type) (\w+)/gm)].map((m) => m[1]!),
-    );
-    // Type positions only: after a colon, a union bar or a generic bracket.
-    // The doc comments are full of capitalised prose.
-    const code = stub.replace(/\/\*\*[\s\S]*?\*\//g, "");
-    const referenced = new Set(
-      [...code.matchAll(/[:|<]\s*([A-Z]\w+)/g)].map((m) => m[1]!),
-    );
-    const builtin = new Set(["QueryEntity", "E"]);
-    const missing = [...referenced].filter(
-      (name) => !declared.has(name) && !builtin.has(name),
-    );
-    assert.deepEqual(missing, [], "the stub names interfaces it never declares");
-
-    // And nothing bare: `-> object` or `any` would throw away the whole point.
-    assert.ok(!/: object\b/.test(code), "a bare `object` in the declaration");
-    assert.ok(!/: any\b/.test(code), "a bare `any` in the declaration");
-  });
-
-  it("costs less in tools/list than the fifty-six it replaced", async () => {
-    /*
-     * The whole point, and the thing that silently regresses. The fifty-six
-     * came to 33,158 characters of definitions. This budget is above that
-     * number on purpose: the five carry five `outputSchema` blocks and a
-     * complete TypeScript declaration of the sandbox API, neither of which
-     * existed before. What it guards is the direction — a field list creeping
-     * back into the schemas, or a third copy of a shape, fails here.
+     * The failure this guards against is the one that already happened once:
+     * the complete type declarations sat inside `lifeos_execute`'s
+     * description, and every client paid eleven thousand characters for them
+     * on every cold prompt whether or not it ever ran a script. The detail now
+     * lives in `docs/skills/life-os/references/<tool>.md`, one file per tool,
+     * read by name when something needs it.
+     *
+     * No budget here on purpose — a page can be as long as the tool deserves.
+     * What must not come back is detail that nobody asked for.
      */
     const list = await rpc({ jsonrpc: "2.0", id: 5, method: "tools/list" });
-    const bytes = JSON.stringify({ tools: list.body?.result?.tools }).length;
-    assert.ok(
-      bytes < 40_000,
-      `tools/list is ${bytes} characters, over the 40,000 budget`,
-    );
+    const tools = list.body?.result?.tools as { name: string; description: string }[];
+
+    for (const tool of tools) {
+      assert.ok(
+        !/^interface \w+ \{/m.test(tool.description),
+        `${tool.name}'s description has interface declarations in it again`,
+      );
+      assert.ok(
+        !tool.description.includes("declare function"),
+        `${tool.name}'s description has the sandbox stub in it again`,
+      );
+      // The parameters stay — an agent must be able to make a correct call
+      // without fetching anything — but they live in the schema, not in prose.
+      assert.ok(
+        tool.description.includes("docs/skills/life-os/references/"),
+        `${tool.name}'s description does not say where its detail is`,
+      );
+    }
   });
 });
 
@@ -752,6 +724,43 @@ describe("lifeos_query", () => {
     assert.ok(caps.goalWindows.includes("30d"));
     assert.equal(caps.applyOps.length, 26);
     assert.deepEqual(caps.tools, FIVE);
+  });
+
+  it("serves a tool's reference page to an agent with no filesystem", async () => {
+      /*
+       * The pages are files, and that is the main path: an agent with the
+       * clone opens `references/lifeos_apply.md`. One behind an MCP gateway
+       * has no filesystem and no shell, and would otherwise be stranded with a
+       * pointer it cannot follow — so the same bytes come back over the wire.
+       */
+      const page = await callTool("lifeos_query", {
+        entity: "reference",
+        tool: "lifeos_apply",
+      });
+      assert.equal(page.result.tool, "lifeos_apply");
+      assert.equal(page.result.path, "docs/skills/life-os/references/lifeos_apply.md");
+      assert.match(page.result.url, /^https:\/\/raw\.githubusercontent\.com\//);
+      assert.ok(page.result.markdown.startsWith("# `lifeos_apply`"));
+      assert.match(page.result.markdown, /^## Parameters$/m);
+      assert.match(page.result.markdown, /task\.bulk_dismiss/);
+
+      // Without `tool` it says what there is rather than returning all five.
+      const index = await callTool("lifeos_query", { entity: "reference" });
+      assert.deepEqual(index.result.tools, [
+        "lifeos_day",
+        "lifeos_do",
+        "lifeos_query",
+        "lifeos_apply",
+        "lifeos_execute",
+      ]);
+      assert.equal(index.result.markdown, undefined, "the whole set is not the default");
+
+      const message = await callExpectingError("lifeos_query", {
+        entity: "reference",
+        tool: "lifeos_nope",
+      });
+      assert.match(message, /No reference page/);
+      assert.match(message, /lifeos_execute/);
   });
 
   it("refuses an entity it does not have, and lists the ones it does", async () => {

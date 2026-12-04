@@ -35,7 +35,7 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 import { getDb } from "@life-os/db";
 import { evaluateGoals, pendingCelebrations } from "../services/goals.js";
-import { TOOLS } from "./tools.js";
+import { TOOLS } from "./published.js";
 import { handleTool, newContext, type CallContext } from "./dispatch.js";
 import { MCP_SERVER_VERSION } from "./version.js";
 

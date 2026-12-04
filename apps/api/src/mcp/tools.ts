@@ -53,15 +53,15 @@ import {
  * and the TypeScript the sandbox stub declares come out of this one place, so
  * an argument cannot be renamed in one and not the other.
  */
-interface InField {
+export interface InField {
   t: Spec;
   d?: string;
   req?: true;
 }
 
-type InFields = Record<string, InField>;
+export type InFields = Record<string, InField>;
 
-function inputSchema(fields: InFields): Record<string, unknown> {
+export function inputSchema(fields: InFields): Record<string, unknown> {
   const properties: Record<string, unknown> = {};
   const required: string[] = [];
   for (const [name, field] of Object.entries(fields)) {
@@ -79,7 +79,7 @@ function inputSchema(fields: InFields): Record<string, unknown> {
 }
 
 /** The same fields as a TypeScript object type, for the sandbox stub. */
-function inputTypeScript(fields: InFields): string {
+export function inputTypeScript(fields: InFields): string {
   const lines = Object.entries(fields).map(
     ([name, field]) =>
       `  ${name}${field.req ? "" : "?"}: ${specToTypeScript(field.t, "  ")};`,
@@ -138,6 +138,7 @@ export const QUERY_ENTITIES = [
   "range",
   "history",
   "export",
+  "reference",
 ] as const;
 export type QueryEntity = (typeof QUERY_ENTITIES)[number];
 
@@ -160,6 +161,17 @@ export const QUERY_RETURNS: Record<QueryEntity, Spec> = {
   range: "RangeSummary",
   history: "HistoryHit[]",
   export: "json",
+  reference: {
+    o: {
+      "tool?": "string",
+      "path?": "string",
+      "url?": "string",
+      "markdown?": "string",
+      "tools?": "string[]",
+      "paths?": "string[]",
+      "note?": "string",
+    },
+  },
 };
 
 export const APPLY_OPS = [
@@ -263,7 +275,11 @@ export interface ToolSpec {
   name: string;
   /** The first line of the description — what tool discovery greps. */
   summary: string;
-  /** Everything after it. */
+  /**
+   * The long prose: everything a caller might want to know about this tool.
+   * It goes to the reference file, not to `tools/list` — see `ESSENTIALS` for
+   * the part that stays in the description, and `reference.ts` for why.
+   */
   detail: string;
   effect: Effect;
   input: InFields;
@@ -280,13 +296,13 @@ export const TOOL_SPECS: ToolSpec[] = [
     detail: [
       "This is the call to reach for whenever you need to know how the user is doing or want to talk to them about their day. `story` is a line you can quote; everything else is the evidence behind it.",
       "",
-      "A day runs from `dayResetTime` (04:00 by default), not midnight, so 01:00 belongs to the day before. `lifeDay` reports the exact stretch and the zone, because this is the rule agents get wrong most often.",
+      "The life-day is the rule agents get wrong most often. It is not a timezone offset: it is the hour the user considers the day to turn over, which for someone who works at night may be any hour at all. Everything in the reply is counted against it — XP, streaks, what `today` means — so a task completed at 02:00 lands on the day before, exactly as the user would describe it.",
       "",
-      "`sections` trims the reply. The default is the whole day as a person would describe it: summary, agenda, pulse, vsYesterday, habits, tasks. Ask for `goals` to add them, or `dashboard` for the entire front-page payload — every habit, goal, quest, achievement, timeline block and series the user's own screen renders.",
+      "`sections` is how to keep the reply small. `goals` adds the goal list with live progress and condition traces. `dashboard` is the entire front-page payload — every habit, goal, quest, achievement, timeline block and series the user's own screen renders — and it is the one section that comes back verbatim, pictures and all, because the point of it is to be exactly what the user is looking at.",
       "",
-      "`pulse`, `vsYesterday` and `dashboard` only mean anything about today, so they are omitted for a past `date` and `note` says why.",
+      "`pulse`, `vsYesterday` and `dashboard` only mean anything about today. Ask for them on a past `date` and they are left out with `note` saying why, rather than being computed against the wrong day.",
       "",
-      "Pictures are stripped from `habits` and `tasks` — the data-URI fields run to hundreds of kilobytes each and `artOmitted` marks a row that had one. `dashboard` is the exception and comes back verbatim, because the point of that section is to be exactly what the user's screen is rendering.",
+      "A past day is answered from its stored summary row, so it stays available after the day itself has rolled over. `story` is generated from that evidence and is meant to be quotable to the user as it stands.",
     ].join("\n"),
     effect: "derived",
     input: {
@@ -334,9 +350,15 @@ export const TOOL_SPECS: ToolSpec[] = [
     detail: [
       "The handful of mutations that happen many times a day, kept as their own visible call rather than buried in a batch or a script — these are the ones the user should be able to see you make.",
       "",
-      "Address the thing by `id`, or by `name` and let Life OS find it: an exact title wins, otherwise a single substring match. Two matches is an error listing both rather than a guess, because completing the wrong task spends the user's XP on it.",
+      "Name resolution refuses to guess, and that is deliberate: completing the wrong task spends the user's XP on it and tells them they did something they did not do. An exact title match wins; otherwise a single case-insensitive substring match is accepted; two matches is an error that lists both and asks you to choose.",
       "",
-      "Completing awards XP, fires any webhook you subscribed to, and spawns the next occurrence if it repeats. Dismissing is not completing: it stays in history, and on a repeating task it ends the series, where a plain miss would carry the chain on.",
+      "Completing awards XP, may unlock achievements, fires any webhook subscribed to the event, and spawns the next occurrence if the task repeats — all in the one call, and all reported in the reply (`xpAwarded`, `totalXp`, `unlockedAchievements`, `nextOccurrence`).",
+      "",
+      "Dismissing keeps the record: the row stays in history with `status: \"dismissed\"` rather than being deleted. On a repeating task it ends the series, because dismissing is the user reaching for the one clearing gesture every client offers and saying \"stop showing me this\" — a plain miss, by contrast, carries the chain on to the next occurrence.",
+      "",
+      "`log_study` takes a `qualityFlag`: `normal`, `struggle`, `inspired`, `feynman` or `retrieval`. They are XP multipliers, and they are also the only record of how the session went, so pick the honest one.",
+      "",
+      "`mark_notified` stamps `notifiedAt` so a reminder is not delivered twice. It is for the client that actually showed the notification.",
     ].join("\n"),
     effect: "write",
     input: {
@@ -389,7 +411,7 @@ export const TOOL_SPECS: ToolSpec[] = [
     summary:
       "Look something up: tasks, habits, goals, counters, webhooks, achievements, quests, study sessions, settings, backups — plus free-text history search, a week or a month at a time, the workload split, and a full export.",
     detail: [
-      "One structured read for everything `lifeos_day` does not cover. Pick an `entity`; the filters that do not apply to it are ignored.",
+      "One structured read for everything `lifeos_day` does not cover.",
       "",
       "`tasks` defaults to `scope: \"all\"`, which includes tasks hidden behind a future `showAt` — those are stored and correct but no client shows them yet, and leaving them out is what made created tasks look like they had vanished. `visible` is what a client is showing now; `current` is what is on the user's plate inside the reminder window; `due` is what should ping and has not.",
       "",
@@ -401,7 +423,7 @@ export const TOOL_SPECS: ToolSpec[] = [
     input: {
       entity: {
         t: { e: QUERY_ENTITIES },
-        d: "What to read. `range` wants days/to, `history` wants query, `export` dumps every table.",
+        d: "What to read. `range` wants days/to, `history` wants query, `export` dumps every table, `reference` returns one tool's full reference page (pass `tool`).",
         req: true,
       },
       status: {
@@ -429,6 +451,10 @@ export const TOOL_SPECS: ToolSpec[] = [
         d: "goals: only those whose condition is met but whose celebration the user has not watched.",
       },
       forDate: { t: "string", d: "quests: which day's quests. Defaults to today." },
+      tool: {
+        t: "string",
+        d: "reference: which tool's page to return. Omit to list the pages.",
+      },
     },
     output: {
       entity: { e: QUERY_ENTITIES },
@@ -451,7 +477,11 @@ export const TOOL_SPECS: ToolSpec[] = [
     detail: [
       "Every write that is not an everyday completion. Send one operation or thirty; this is how you schedule a week, define a goal ladder and the counter it reads in a single call, or reshape an instance.",
       "",
-      "**All or nothing by default.** Every operation is checked before any of it is written, and the writes then run inside one transaction — so a batch with a bad entry at position nine changes nothing at all, rather than leaving nine things done and twenty-one not. Pass `onError: \"skip\"` for the old bulk-create behaviour instead: good entries land, and `results` reports each rejection with its index.",
+      "How the atomicity is done, since it decides what a failure leaves behind: every operation is validated before any of them is written, and the writes then run inside one SQLite transaction. A refusal in the first phase writes nothing because nothing has been written yet; a failure in the second rolls the transaction back and says which operation it was. `results` reports one entry per operation, in the order they were sent, each with its index.",
+      "",
+      "`onError: \"skip\"` trades that for progress: each operation gets its own savepoint, the good ones land, and the rejections come back in `results` with their index. It is what to use for an import where one bad row should not discard thirty good ones.",
+      "",
+      "Two operations run *after* the transaction commits, because they cannot run inside one: `backup.now` is a `VACUUM INTO` on a second connection, and `webhook.test` leaves the machine. Both appear in `results` as normal.",
       "",
       "`dryRun: true` validates and reports what would happen without writing. `task.bulk_dismiss` is its own dry run as well, and changes nothing until you pass `confirm: true` inside the operation — take a backup first with `backup.now`.",
       "",
@@ -547,7 +577,51 @@ export const TOOL_SPECS: ToolSpec[] = [
  * model trusts it. The `QueryResult` map is why `lifeos_query` can have
  * seventeen different precise return types behind one function.
  */
-export function buildStub(): string {
+export interface StubParts {
+  /** The four signatures and the type aliases they are written in terms of. */
+  signatures: string;
+  /** The interfaces those signatures return. */
+  declarations: string;
+  /** The interface names, for a caller that wants to know what it just got. */
+  declares: string[];
+}
+
+/**
+ * The stub, in its two halves.
+ *
+ * One generator, two consumers, and that is the point. The signatures are
+ * small and go inline in `lifeos_execute`'s description, because an agent
+ * cannot call what it has not been told exists. The twenty-six interfaces are
+ * three quarters of the bytes and are fetched on demand from
+ * `lifeos_query {entity:"stub"}` — paid by the caller that is about to write a
+ * script, not by every client on every cold prompt.
+ *
+ * Splitting *delivery* must not split the source. Both halves come from this
+ * one pass over the same tables the schemas come from: the last time a return
+ * shape was written down twice, the two copies disagreed and the declaration
+ * was the one that lied.
+ */
+/**
+ * Every shape one tool reaches, for that tool's own reference page.
+ *
+ * `lifeos_do` returns six interfaces and its page declares six; the shared
+ * page of all twenty-five was the unconditional cost in miniature. Transitive,
+ * because a `Goal` carries `GoalTier[]` and a page that named one without the
+ * other would be no better than prose.
+ */
+export function collectToolShapes(spec: ToolSpec): Set<string> {
+  const names = new Set<string>();
+  for (const field of Object.values(spec.input)) collectShapes(field.t, names);
+  for (const out of Object.values(spec.output)) collectShapes(out, names);
+  if (spec.name === "lifeos_query") {
+    // Its return type is a map over seventeen entities, so the shapes are in
+    // the table rather than in the output spec.
+    for (const ret of Object.values(QUERY_RETURNS)) collectShapes(ret, names);
+  }
+  return names;
+}
+
+export function buildStubParts(): StubParts {
   const shapeNames = new Set<string>();
   const collect = (spec: Spec) => collectShapes(spec, shapeNames);
   const parts: string[] = [];
@@ -606,16 +680,34 @@ export function buildStub(): string {
     `type ApplyOp = ${APPLY_OPS.map((o) => JSON.stringify(o)).join(" | ")};`,
   );
 
-  // The interfaces, in a stable order so the bytes do not move between builds.
-  for (const name of [...shapeNames].sort()) {
-    const shape = SHAPES[name];
-    if (shape) parts.push(shapeToTypeScript(name, shape));
-  }
+  /*
+   * `QueryEntity`, `QueryResult` and `ApplyOp` stay with the signatures even
+   * though they are types rather than functions: without them the signatures
+   * do not say which seventeen entities and which twenty-six operations exist,
+   * which is most of what a caller needs to write the first line. They name
+   * interfaces that arrive with the declarations.
+   */
+  const signatures = parts.join("\n\n");
 
-  return parts.join("\n\n");
+  // A stable order, so the bytes do not move between builds.
+  const declares = [...shapeNames].filter((name) => SHAPES[name]).sort();
+  const declarations = declares
+    .map((name) => shapeToTypeScript(name, SHAPES[name]!))
+    .join("\n\n");
+
+  return { signatures, declarations, declares };
 }
 
-function objectTypeScript(fields: Record<string, Spec>): string {
+/**
+ * Both halves as one document, which is what `lifeos_query {entity:"stub"}`
+ * hands back: self-contained, and it compiles on its own.
+ */
+export function buildStub(): string {
+  const { signatures, declarations } = buildStubParts();
+  return `${signatures}\n\n${declarations}`;
+}
+
+export function objectTypeScript(fields: Record<string, Spec>): string {
   const lines = Object.entries(fields).map(([key, spec]) => {
     const { name, optional } = splitKey(key);
     return `  ${name}${optional ? "?" : ""}: ${specToTypeScript(spec, "  ")};`;
@@ -626,31 +718,31 @@ function objectTypeScript(fields: Record<string, Spec>): string {
 /* ------------------------------------------------- lifeos_execute's prose */
 
 /**
- * `lifeos_execute`'s description, which is mostly the stub.
+ * `lifeos_execute`'s long prose, for the reference file.
  *
- * Separate from the table because it has to be built after it: the stub
- * declares the other four tools, so it cannot be a literal inside the array
- * that defines them.
+ * A function rather than a literal in `TOOL_SPECS` because it embeds the
+ * generated signatures, and the generator reads `TOOL_SPECS` — a literal would
+ * be evaluating the table while the table is still being built.
  */
-export function describeExecute(): string {
+export function executeDetail(): string {
   return [
-    "Use it when the work is a loop, a filter or a join: \"dismiss every untimed review older than a month\", \"which habits have slipped while a goal stalled\", \"re-time tomorrow's blocks around the one that moved\". A single call does what twenty would, and you see one step instead of twenty.",
+    "The program runs in QuickJS compiled to WebAssembly, on its own worker thread. That is a real boundary rather than a convention: the interpreter has no host APIs unless they are handed to it, and exactly one is — `__call`, behind `call_tool`. There is no network, no filesystem, no environment, no `process`, no `require`.",
     "",
-    "**That is the trade.** One visible step hides the operations inside it, so every inner call is logged and handed back to you in `calls` — check it, and say what actually happened rather than what you asked for.",
+    "The four wrappers below look synchronous and are, from inside. Underneath, the VM suspends, the host runs the real tool, and the VM resumes with the answer — so a script reads like ordinary code and still gets to call out. `return` the value you want; only that comes back.",
     "",
-    "The program runs in QuickJS compiled to WebAssembly, in its own worker thread. There is no network, no filesystem, no environment, no host object of any kind: `call_tool` is the only thing reaching out, and the four functions below are the only things it reaches.",
+    "Every budget is enforced from outside as well as inside. A runaway loop is stopped by an interrupt the interpreter checks between operations; a script that stops answering — suspended mid-call, or wedged allocating — is recovered by killing the worker, which is why the worker exists. Either way the call comes back inside its `timeoutMs` with what had already happened in `calls`.",
     "",
-    "Write plain synchronous JavaScript — no `import`, no `require`, no `await`, no modules. The calls below look synchronous and are. `return` the value you want; only that comes back, truncated at `maxResultBytes` rather than refused, with `truncated: true` to say so.",
+    "A returned value over `maxResultBytes` is truncated rather than refused, with `truncated: true` and a note saying how much was kept: an array keeps a prefix, a string is cut. A single inner call that answers with more than a megabyte is refused instead, with its size — `{entity: \"export\"}` is the whole database and is not something to pull through a 64 MiB heap.",
     "",
-    "**Writes are off unless you ask.** Without `allowWrites: true` a call to `lifeos_do` or `lifeos_apply` is refused and the script stops, naming the tool. Say so in the same call that needs it.",
+    "What a script cannot do: call `lifeos_execute` (no recursion), call a retired tool name (it gets the same error a direct caller would, naming the replacement), or write without the caller having passed `allowWrites: true` on this call. The last one is checked on the host against an allowlist, so nothing the script sends can change it.",
     "",
-    "Budgets are enforced, not advisory: wall clock, heap, call count and result size. Overrunning any of them ends the run and tells you which.",
+    "These are the four functions a script may call, and `call_tool` underneath them. Every interface they name is declared under **Type declarations** below, and reading it beats guessing a field name — which is the most common way a script fails.",
     "",
     "```ts",
-    buildStub(),
+    buildStubParts().signatures,
     "",
     "/** The only capability injected into the sandbox. Prefer the four typed wrappers above. */",
-    "declare function call_tool(name: string, args: object): unknown;",
+    "declare function call_tool(name: string, args: Record<string, unknown>): unknown;",
     "```",
     "",
     "Example — tidy up a stale untimed backlog, writing only once:",
@@ -666,28 +758,54 @@ export function describeExecute(): string {
   ].join("\n");
 }
 
-/* ----------------------------------------------------- the published table */
-
-export interface PublishedTool {
-  name: string;
-  description: string;
-  inputSchema: Record<string, unknown>;
-  outputSchema: Record<string, unknown>;
-}
+/* ----------------------------------------------- what stays in tools/list */
 
 /**
- * The table `tools/list` returns. Built once at module load — it is immutable
- * and identical for every caller, which is what lets the stateless transport
- * make a fresh `Server` per request without rebuilding any of this.
+ * The short prose that goes in the published description, per tool.
+ *
+ * The split is the whole point of the reference file. `detail` is everything
+ * worth knowing, and it is read in slices, on demand, by whoever needs it.
+ * This is the part that has to be in front of every agent on every cold prompt
+ * because without it the *first* call is wrong: the rule it would otherwise
+ * guess, the default that surprises, the flag that decides whether anything is
+ * written.
+ *
+ * Every sentence here is paid for by every connected client, so each one is
+ * here because getting it wrong costs the user something real — not because it
+ * is interesting. What is merely interesting is in the file.
  */
-export const TOOLS: PublishedTool[] = TOOL_SPECS.map((tool) => ({
-  name: tool.name,
-  description: `${tool.summary}\n\n${
-    tool.name === "lifeos_execute" ? describeExecute() : tool.detail
-  }`,
-  inputSchema: inputSchema(tool.input),
-  outputSchema: outputSchema(tool.output),
-}));
+export const ESSENTIALS: Record<string, string> = {
+  lifeos_day: [
+    "`sections` trims the reply; the default is the day as a person would describe it (summary, agenda, pulse, vsYesterday, habits, tasks). `goals` and `dashboard` are opt-in, and `pulse`, `vsYesterday` and `dashboard` are omitted for a past `date`.",
+    "A day runs from `dayResetTime` (04:00 by default), not midnight, so 01:00 belongs to the day before — `lifeDay` reports the exact stretch and the zone.",
+    "Data-URI pictures are stripped, and `artOmitted` marks a row that had one.",
+  ].join("\n\n"),
+
+  lifeos_do: [
+    "Address the thing by `id`, or by `name` and let Life OS find it: an exact title wins, otherwise a single substring match. Two matches is an error listing both rather than a guess.",
+    "`complete` needs `kind` — a task and a habit pay different XP. Dismissing is not completing: on a repeating task it ends the series, where a plain miss carries the chain on.",
+  ].join("\n\n"),
+
+  lifeos_query: [
+    "Pick an `entity`; the filters that do not apply to it are ignored.",
+    "`tasks` defaults to `scope: \"all\"`, which includes tasks hidden behind a future `showAt` — leaving those out is what made created tasks look like they had vanished. In `workload`, `backlog` has **no time on it at all**: inventory, not a plan.",
+    "Pictures are left out unless you pass `includeArt: true`; each one can be hundreds of kilobytes of data URI.",
+  ].join("\n\n"),
+
+  lifeos_apply: [
+    "**All or nothing by default.** Every operation is checked before anything is written and the writes then run in one transaction, so a batch with a bad entry at position nine changes nothing at all. Pass `onError: \"skip\"` to let the good entries land instead.",
+    "`dryRun: true` reports what would happen without writing. `task.bulk_dismiss` is its own dry run and changes nothing until `confirm: true`.",
+    "The fields each of the twenty-six operations takes are in the reference — one sent with the wrong fields is refused by name, so it is worth the read.",
+  ].join("\n\n"),
+
+  lifeos_execute: [
+    "Use it when the work is a loop, a filter or a join: \"dismiss every untimed review older than a month\", \"which habits have slipped while a goal stalled\". One call does what twenty would.",
+    "Plain synchronous JavaScript — no `import`, no `require`, no `await`. `return` the value you want; only that comes back, truncated at `maxResultBytes` rather than refused. Callable inside: `lifeos_day`, `lifeos_do`, `lifeos_query`, `lifeos_apply`, and `call_tool(name, args)` under them. Nothing else exists — no network, no filesystem, no host object of any kind.",
+    "**Writes are off unless you ask.** Without `allowWrites: true` a call to `lifeos_do` or `lifeos_apply` is refused and the script stops, naming the tool.",
+    "**One visible step hides the operations inside it**, so every inner call comes back in `calls`. Read it, and say what actually happened rather than what you asked for.",
+    "Budgets are enforced, not advisory: `timeoutMs`, `memoryBytes`, `maxCalls`, `maxResultBytes`. Overrunning one ends the run and says which.",
+  ].join("\n\n"),
+};
 
 export const TOOL_EFFECTS: Record<string, Effect> = Object.fromEntries(
   TOOL_SPECS.map((t) => [t.name, t.effect]),
