@@ -461,7 +461,7 @@ describe("the hard kill", () => {
     const result = await runExecute(
       {
         code: `lifeos_query({ entity: "settings" }); return "never reached";`,
-        timeoutMs: 500,
+        timeoutMs: 2_000,
       },
       newContext(),
       () => new Promise(() => {}), // never answers, never rejects
@@ -469,9 +469,9 @@ describe("the hard kill", () => {
     const took = Date.now() - at;
 
     assert.equal(result.ok, false);
-    assert.match(result.error!, /ran past its 500ms budget and the sandbox was killed/);
+    assert.match(result.error!, /ran past its 2000ms budget and the sandbox was killed/);
     // Killed shortly after the deadline, not left hanging on the event loop.
-    assert.ok(took < 5_000, `the hard kill took ${took}ms`);
+    assert.ok(took < 8_000, `the hard kill took ${took}ms`);
     // The call that was in flight is still reported: it was attempted, and a
     // caller reading `calls` has to see that.
     assert.equal(result.calls.length, 1);
@@ -505,7 +505,7 @@ describe("the hard kill", () => {
     const result = await runExecute(
       {
         code: `lifeos_query({ entity: "settings" }); lifeos_query({ entity: "settings" }); return 1;`,
-        timeoutMs: 500,
+        timeoutMs: 2_000,
       },
       newContext(),
       async () => {

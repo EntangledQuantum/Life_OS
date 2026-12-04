@@ -367,6 +367,50 @@ describe("the surface", () => {
     );
   });
 
+  it("declares the sandbox API completely, and declares it truthfully", async () => {
+    /*
+     * The stub is the single highest-value thing in the description: a model
+     * writing a script reads it and believes it. A shape that drifts from what
+     * the tool returns is worse than no declaration at all, so this checks the
+     * two ways it can lie — a reference to an interface that was never
+     * emitted, and a return type that skips the envelope the tool actually
+     * sends. The second one was a real bug.
+     */
+    const { buildStub } = await import("../src/mcp/tools.js");
+    const stub = buildStub();
+
+    for (const name of ["lifeos_day", "lifeos_do", "lifeos_query", "lifeos_apply"]) {
+      assert.ok(
+        stub.includes(`declare function ${name}`),
+        `${name} is callable from a script but not declared`,
+      );
+    }
+    assert.ok(!stub.includes("lifeos_execute"), "no recursion into the sandbox");
+
+    // `lifeos_query` returns the rows under `result`, not as the value.
+    assert.match(stub, /result: QueryResult\[E\];/);
+    assert.match(stub, /\): \{\s*\n\s*entity: E;/);
+
+    const declared = new Set(
+      [...stub.matchAll(/^(?:interface|type) (\w+)/gm)].map((m) => m[1]!),
+    );
+    // Type positions only: after a colon, a union bar or a generic bracket.
+    // The doc comments are full of capitalised prose.
+    const code = stub.replace(/\/\*\*[\s\S]*?\*\//g, "");
+    const referenced = new Set(
+      [...code.matchAll(/[:|<]\s*([A-Z]\w+)/g)].map((m) => m[1]!),
+    );
+    const builtin = new Set(["QueryEntity", "E"]);
+    const missing = [...referenced].filter(
+      (name) => !declared.has(name) && !builtin.has(name),
+    );
+    assert.deepEqual(missing, [], "the stub names interfaces it never declares");
+
+    // And nothing bare: `-> object` or `any` would throw away the whole point.
+    assert.ok(!/: object\b/.test(code), "a bare `object` in the declaration");
+    assert.ok(!/: any\b/.test(code), "a bare `any` in the declaration");
+  });
+
   it("costs less in tools/list than the fifty-six it replaced", async () => {
     /*
      * The whole point, and the thing that silently regresses. The fifty-six

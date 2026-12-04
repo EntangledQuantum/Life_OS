@@ -266,8 +266,6 @@ export interface ToolSpec {
   effect: Effect;
   input: InFields;
   output: Record<string, Spec>;
-  /** The return type the sandbox stub declares. Defaults to the output shape. */
-  stubReturn?: string;
 }
 
 const CELEBRATIONS: Spec = "Celebration[]";
@@ -442,7 +440,6 @@ export const TOOL_SPECS: ToolSpec[] = [
       "count?": "integer",
       "note?": "string",
     },
-    stubReturn: "QueryResult[E]",
   },
 
   {
@@ -563,11 +560,19 @@ export function buildStub(): string {
 
     if (tool.name === "lifeos_query") {
       for (const spec of Object.values(QUERY_RETURNS)) collect(spec);
-      // The generic is what lets one function have seventeen precise return
-      // types; `entity: E` replaces the literal union the input table gives.
+      /*
+       * The generic is what lets one function have seventeen precise return
+       * types; `entity: E` replaces the literal union the input table gives,
+       * on the way in and again on the way out. Both the envelope and the
+       * payload are generated — the rows are under `result`, and a declaration
+       * that returned the rows themselves would be a lie the model trusts.
+       */
       const generic = args.replace(/entity: [^;]+;/, "entity: E;");
+      const ret = objectTypeScript(tool.output)
+        .replace(/entity: [^;]+;/, "entity: E;")
+        .replace(/result: unknown;/, "result: QueryResult[E];");
       parts.push(
-        `/** ${tool.summary} */\ndeclare function lifeos_query<E extends QueryEntity>(args: ${generic}): QueryResult[E];`,
+        `/** ${tool.summary} */\ndeclare function lifeos_query<E extends QueryEntity>(args: ${generic}): ${ret};`,
       );
       continue;
     }
@@ -577,7 +582,7 @@ export function buildStub(): string {
      * written out in this tool's `inputSchema` and again in its description's
      * field crib. One alias here instead of a third copy inline.
      */
-    const ret = tool.stubReturn ?? objectTypeScript(tool.output);
+    const ret = objectTypeScript(tool.output);
     const signature =
       tool.name === "lifeos_apply"
         ? args.replace(/op: "task\.create"[^;]*;/, "op: ApplyOp;")
@@ -649,7 +654,7 @@ export function describeExecute(): string {
     "Example — tidy up a stale untimed backlog, writing only once:",
     "",
     "```js",
-    "const w = lifeos_query({ entity: 'workload', horizonDays: 14 });",
+    "const w = lifeos_query({ entity: 'workload', horizonDays: 14 }).result;",
     "const cutoff = new Date(Date.now() - 30 * 86400000).toISOString();",
     "const stale = w.backlog.filter(t => t.kind === 'review' && t.createdAt < cutoff);",
     "if (!stale.length) return { dismissed: 0 };",
